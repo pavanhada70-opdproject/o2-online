@@ -16,7 +16,7 @@ const MIN = 60000, now = () => Date.now();
 
 /* ---------- state ---------- */
 const D = { menu: [], areas: [], orders: [], kots: [], bills: [], voids: [], dues: [], users: [], exp: [], set: { gst: 5, lateMin: 15, shop: 'Apna Chulha Family Restaurant', addr: '', ph: '', gstin: '' }, ctr: {} };
-let TOKEN = null, ME = null, LIC = null, STATS = null, WEEK = null, REV = 0, BDAY = null, SNAP = {}, KEYS = [];
+let SHOP = null, TOKEN = null, ME = null, LIC = null, STATS = null, WEEK = null, REV = 0, BDAY = null, SNAP = {}, KEYS = [];
 let pushing = false, online = true, pushTimer = null, dirtyView = false;
 let kotNo = 1, billNo = 1, parcelNo = 1, menuNo = 200;
 const S = { view: null, cap: { table: null, cat: 'all', q: '', draft: [] }, kit: { st: 'all' }, bil: { sel: null, disc: 0, dtype: '%', mode: 'Cash', paid: '', cust: '', ph: '', q: '' }, own: { tab: 'today', q: '' } };
@@ -360,6 +360,12 @@ function dishModal(m) {
   <label class="f">Choices with price (optional)<input id="deVars" value="${esc(m.vars ? m.vars.map(v => v.n + ':' + v.p).join(', ') : '')}" placeholder="e.g. Plain:10, Butter:15"></label>
   <div class="row"><button class="btn" data-act="ddel" data-id="${m.id}" style="color:var(--bad)">Remove dish</button><span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn p" data-act="dsave" data-id="${m.id}">Save</button></div>`);
 }
+function shopText() {
+  if (SHOP && SHOP.local) return `<p>You are on the shop PC program. Waiters and the kitchen open this address on the shop Wi‑Fi:</p>${(SHOP.addrs || []).map(a => `<p style="font-size:20px;font-weight:700;margin:4px 0">${esc(a)}</p>`).join('') || '<p class="hi">No Wi‑Fi address found. Check the PC is connected to the shop Wi‑Fi.</p>'}
+   <p>Online copy: ${!SHOP.cloud ? 'not set up' : SHOP.ok ? 'up to date, last ' + hm(SHOP.last) : 'waiting for internet' + (SHOP.last ? ', last saved ' + new Date(SHOP.last).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '')}. Everything keeps working without internet.</p>`;
+  const seen = SHOP && SHOP.seen;
+  return `<p>The shop PC program keeps the restaurant working on Wi‑Fi without internet and copies everything here when the internet is on.</p><p>${seen ? 'Shop PC last copied its data: <b>' + new Date(seen * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + '</b>' : 'The shop PC program has not connected yet.'}</p>`;
+}
 function ownStaff() {
   const st = D.set;
   return `<div class="grid2">
@@ -377,7 +383,7 @@ function ownStaff() {
  <label class="f">Mark a KOT late after (minutes)<input id="sLate" type="number" min="5" value="${st.lateMin || 15}"></label><button class="btn p" type="submit">Save</button></form></section>
  <section class="card"><h2>Tables</h2><p class="hi">One line per area: area name, colon, then table names.</p><form id="tblForm" style="display:grid;gap:10px">
  <textarea id="tblTxt" rows="5" style="font-size:16px">${esc(D.areas.map(([a, t]) => a + ': ' + t.join(' ')).join('\n'))}</textarea><button class="btn p" type="submit">Save tables</button></form>
- <h2 style="margin-top:18px">Internet</h2><p>Every screen keeps its own copy. If the internet goes, billing, order taking and the kitchen screen keep working on each device, and changes are saved to the server as soon as the internet is back. Screens see each other's new orders only while they are online.</p></section>
+ <h2 style="margin-top:18px">Shop PC and internet</h2>${shopText()}</section>
  </div>`;
 }
 
@@ -519,7 +525,7 @@ async function api(a, body, raw) {
   return p;
 }
 function writable(k) { const w = WKEYS[ME.role]; return KEYS.includes(k) && (w === null ? true : w.includes(k)); }
-function collect() { if (KEYS.includes('ctr')) { const c = { kot: kotNo, bill: billNo, parcel: parcelNo, menu: menuNo }; if (ser(c) !== ser(D.ctr)) D.ctr = c; } }
+function collect() { if (KEYS.includes('ctr')) { const c = { kot: kotNo, bill: billNo, parcel: parcelNo, menu: menuNo }, o = D.ctr || {}; if (Object.keys(c).some(k => +o[k] !== c[k])) D.ctr = { ...o, ...c }; } }
 function pending() { if (!ME) return []; collect(); return KEYS.filter(k => writable(k) && ser(D[k]) !== SNAP[k]); }
 function bindGlobals() {
   const c = D.ctr || {}, mx = (a, f) => (a || []).reduce((m, x) => Math.max(m, +x[f] || 0), 0);
@@ -527,7 +533,7 @@ function bindGlobals() {
   parcelNo = Math.max(parcelNo, c.parcel || 0); menuNo = Math.max(menuNo, c.menu || 0, mx(D.menu, 'code') + 1);
 }
 function applyPayload(p, sent) {
-  let changed = false; REV = p.rev; if (p.license) LIC = p.license; if (p.stats) STATS = p.stats; if (p.week) WEEK = p.week;
+  let changed = false; REV = p.rev; if (p.shop) SHOP = p.shop; if (p.license) LIC = p.license; if (p.stats) STATS = p.stats; if (p.week) WEEK = p.week;
   if (p.day && p.day !== BDAY) { BDAY = p.day; changed = true; }
   for (const k of Object.keys(p.data || {})) {
     const sv = ser(p.data[k]); if (!KEYS.includes(k)) KEYS.push(k); const local = ser(D[k]);
@@ -548,7 +554,7 @@ async function push() {
 }
 async function poll() {
   if (!TOKEN || !ME || pushing) return; if (pending().length) { push(); return; }
-  try { const r = await api('rev'); online = true;
+  try { const r = await api('rev'); online = true; if (r.shop) SHOP = r.shop;
     if (r.rev !== REV || r.day !== BDAY || r.today !== BDAY) { const p = await api('state'); if (applyPayload(p)) safeRender(); }
     else if (dirtyView) safeRender(); setNet();
   } catch (e) { if (!e.status) { online = false; setNet(); } }
@@ -556,7 +562,10 @@ async function poll() {
 function setNet(state) {
   const el = $('#net'); if (!el || !ME) return; const n = pending().length;
   el.className = 'net' + (online ? '' : ' offl');
-  el.innerHTML = '<i></i>' + (!online ? 'No internet · ' + (n ? 'changes kept here' : 'last saved copy') : state === 'saving' || n ? 'Saving…' : 'Online · saved');
+  const local = SHOP && SHOP.local;
+  if (local && online && !SHOP.ok && SHOP.cloud) el.className = 'net offl';
+  el.innerHTML = '<i></i>' + (!online ? (local ? 'Shop PC not reachable · ' : 'No internet · ') + (n ? 'changes kept here' : 'last saved copy') : state === 'saving' || n ? 'Saving…'
+    : local ? 'Shop Wi‑Fi · ' + (!SHOP.cloud ? 'saved' : SHOP.ok ? 'online copy up to date' : 'internet off, online copy later') : 'Online · saved');
 }
 async function backup() {
   try { const r = await fetch(API + '?a=backup', { headers: { 'X-Token': TOKEN }, cache: 'no-store' }); if (!r.ok) throw new Error();

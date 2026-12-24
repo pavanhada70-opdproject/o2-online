@@ -23,6 +23,7 @@ function payload($s, $u, $withStats = true) {
   $r = ['rev' => $s->_rev, 'day' => $s->_day, 'data' => filter_for($s, $u->role), 'license' => license_status(),
         'me' => ['id' => $u->id, 'name' => $u->name, 'role' => $u->role, 'super' => !empty($u->super)]];
   if ($u->role === 'owner' && $withStats) $r['stats'] = stats();
+  if ($u->role === 'owner') { $sp = jread('shop.json'); $r['shop'] = ['seen' => $sp->seen ?? null]; }
   if (in_array($u->role, ['owner']) && $withStats) $r['week'] = week($s);
   return $r;
 }
@@ -94,6 +95,36 @@ case 'sync':
     if ($changed) { $s->_rev++; }
     jwrite('state.json', $s);
     out(200, payload($s, $u, false));
+  });
+case 'shopsync':
+  // The shop PC program (Wi-Fi server) keeps its copy in step with this server. It sends what changed
+  // since the last sync and any closed days it kept while offline; it gets back the full data.
+  $key = getenv('SHOP_KEY') ?: '';
+  if (strlen($key) < 24 || !hash_equals($key, $_SERVER['HTTP_X_SHOP_KEY'] ?? '')) { sleep(1); out(403, ['error' => 'shop key']); }
+  with_lock(function () use ($in) {
+    $s = rollover(load_state());
+    // closed days from the shop: add their records to the history files (same record numbers are not doubled)
+    foreach (($in->hist ?? new stdClass) as $day => $rec) {
+      if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day)) continue;
+      $m = substr($day, 0, 7); $h = jread("history/$m.json", new stdClass); $old = $h->$day ?? new stdClass;
+      foreach ($rec as $k => $list) { if (!is_array($list)) continue; $idf = IDF[$k] ?? null; $have = [];
+        foreach ($old->$k ?? [] as $x) $have[ikey($x, $idf)] = 1;
+        $add = array_values(array_filter($list, fn($x) => !isset($have[ikey($x, $idf)])));
+        $old->$k = array_merge($old->$k ?? [], $add); }
+      $h->$day = $old; jwrite("history/$m.json", $h);
+    }
+    if (($in->day ?? '') !== $s->_day) { jwrite('state.json', $s); out(409, ['error' => 'day', 'day' => $s->_day]); }
+    $changed = false;
+    foreach (($in->changes ?? new stdClass) as $k => $ch) {
+      if ($k === '' || $k[0] === '_' || !is_object($ch) || !property_exists($ch, 'cur')) continue;
+      $new = merge_key($k, $s->$k ?? null, $ch->base ?? null, $ch->cur);
+      if ($k === 'users') { $hasOwner = false; foreach ($new as $x) if (($x->role ?? '') === 'owner') { $x->on = true; $hasOwner = true; } if (!$hasOwner) continue; }
+      if (enc($new) !== enc($s->$k ?? null)) { $s->$k = $new; $changed = true; }
+    }
+    if ($changed) $s->_rev++;
+    jwrite('state.json', $s); jwrite('shop.json', ['seen' => time()]);
+    $d = new stdClass; foreach ($s as $k => $v) if ($k[0] !== '_') $d->$k = $v;
+    out(200, ['rev' => $s->_rev, 'day' => $s->_day, 'data' => $d]);
   });
 case 'history':
   $s = load_state(); $u = session_user($s); if ($u->role !== 'owner') out(403, ['error' => 'owner only']);
