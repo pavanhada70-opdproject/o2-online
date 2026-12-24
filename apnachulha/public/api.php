@@ -1,0 +1,110 @@
+<?php
+require __DIR__ . '/private/lib.php';
+header('X-Content-Type-Options: nosniff');
+$a = $_GET['a'] ?? '';
+$in = json_decode(file_get_contents('php://input') ?: 'null');
+$ip = $_SERVER['REMOTE_ADDR'] ?? '';
+
+function token_hash($t) { return hash('sha256', $t); }
+function find_user($s, $id) { foreach ($s->users ?? [] as $u) if ($u->id === $id) return $u; return null; }
+function session_user($s) {
+  $t = $_SERVER['HTTP_X_TOKEN'] ?? '';
+  if (!$t) out(401, ['error' => 'login']);
+  $ss = jread('sessions.json', new stdClass); $h = token_hash($t);
+  $x = $ss->$h ?? null;
+  if (!$x || $x->exp < time()) out(401, ['error' => 'login']);
+  if ($x->u === '__super') { if (($x->sh ?? '') !== hash('sha256', super_hash())) out(401, ['error' => 'login']); return super_user(); }
+  $u = find_user($s, $x->u);
+  // PIN changed, login switched off or role changed by the owner: sign out at once
+  if (!$u || !($u->on ?? true) || $u->role !== $x->role || !hash_equals($x->pinh, hash('sha256', $u->pin))) out(401, ['error' => 'login']);
+  return $u;
+}
+function payload($s, $u, $withStats = true) {
+  $r = ['rev' => $s->_rev, 'day' => $s->_day, 'data' => filter_for($s, $u->role), 'license' => license_status(),
+        'me' => ['id' => $u->id, 'name' => $u->name, 'role' => $u->role, 'super' => !empty($u->super)]];
+  if ($u->role === 'owner' && $withStats) $r['stats'] = stats();
+  if (in_array($u->role, ['owner']) && $withStats) $r['week'] = week($s);
+  return $r;
+}
+function week($s) {
+  $st = stats()['days']; $sales = []; $days = [];
+  for ($i = 6; $i >= 1; $i--) { $d = date('Y-m-d', strtotime($s->_day." -$i day")); $days[] = $d; $sales[] = $st[$d]['sales'] ?? 0; }
+  return ['days' => $days, 'sales' => $sales];
+}
+function blocked_if_expired($u = null) { if ($u && !empty($u->super)) return; $l = license_status(); if ($l['mode'] === 'expired') out(402, ['error' => 'expired', 'license' => $l, 'me' => $u ? ['id' => $u->id, 'name' => $u->name, 'role' => $u->role] : null]); }
+
+switch ($a) {
+case 'login':
+  with_lock(function () use ($in, $ip) {
+    $att = jread('attempts.json', new stdClass); $now = time();
+    $mine = array_values(array_filter($att->$ip ?? [], fn($t) => $t > $now - 900));
+    if (count($mine) >= 8) out(429, ['error' => 'Too many wrong tries. Wait 15 minutes and try again.']);
+    $s = rollover(load_state());
+    $id = strtolower(trim($in->user ?? ''));
+    if (is_super_login($id, $in->pin ?? '')) {
+      unset($att->$ip); jwrite('attempts.json', $att); jwrite('state.json', $s);
+      $t = bin2hex(random_bytes(24)); $ss = jread('sessions.json', new stdClass);
+      $ss->{token_hash($t)} = ['u' => '__super', 'role' => 'owner', 'pinh' => '', 'sh' => hash('sha256', super_hash()), 'exp' => $now + 7*86400];
+      jwrite('sessions.json', $ss);
+      out(200, ['token' => $t] + payload($s, super_user()));
+    }
+    $u = find_user($s, $id);
+    $ak = 'id:'.$id; $mineId = array_values(array_filter($att->$ak ?? [], fn($t) => $t > $now - 1800));
+    if ($id !== '' && count($mineId) >= 10) out(429, ['error' => 'This login is locked for 30 minutes after too many wrong PINs.']);
+    if (!$u || !($u->on ?? true) || !hash_equals((string)$u->pin, (string)($in->pin ?? ''))) {
+      $mine[] = $now; $att->$ip = $mine; if ($id !== '') { $mineId[] = $now; $att->$ak = $mineId; } jwrite('attempts.json', $att);
+      out(403, ['error' => 'Wrong user ID or PIN.']);
+    }
+    unset($att->$ip); unset($att->$ak); jwrite('attempts.json', $att);
+    if ($u->role === 'owner' && empty($GLOBALS['CFG']['free'])) { $L = license(); if (!$L->trial_start) { $L->trial_start = $now; $L->log[] = ['t' => $now, 'what' => 'Trial started at first owner login']; jwrite('license.json', $L); } }
+    $t = bin2hex(random_bytes(24));
+    $ss = jread('sessions.json', new stdClass);
+    foreach ($ss as $k => $x) if ($x->exp < $now) unset($ss->$k);
+    $ss->{token_hash($t)} = ['u' => $u->id, 'role' => $u->role, 'pinh' => hash('sha256', $u->pin), 'exp' => $now + 30*86400];
+    jwrite('sessions.json', $ss); jwrite('state.json', $s);
+    $l = license_status();
+    if ($l['mode'] === 'expired') out(200, ['token' => $t, 'license' => $l, 'me' => ['id' => $u->id, 'name' => $u->name, 'role' => $u->role]]);
+    out(200, ['token' => $t] + payload($s, $u));
+  });
+case 'logout':
+  with_lock(function () { $ss = jread('sessions.json', new stdClass); $h = token_hash($_SERVER['HTTP_X_TOKEN'] ?? ''); unset($ss->$h); jwrite('sessions.json', $ss); out(200, ['ok' => true]); });
+case 'state':
+  with_lock(function () { $s = load_state(); $u = session_user($s); blocked_if_expired($u); $r = $s->_rev; $s = rollover($s); if ($s->_rev !== $r) jwrite('state.json', $s); out(200, payload($s, $u)); });
+case 'rev':
+  $s = load_state(); $u = session_user($s); $l = license_status();
+  out(200, ['rev' => $s->_rev, 'day' => $s->_day, 'today' => business_day(), 'mode' => $l['mode']]);
+case 'sync':
+  with_lock(function () use ($in) {
+    $s = load_state(); $u = session_user($s); blocked_if_expired($u); $s = rollover($s);
+    $w = WRITE[$u->role]; $changed = false;
+    foreach (($in->changes ?? new stdClass) as $k => $ch) {
+      if ($k === '' || $k[0] === '_' || !($w === '*' || in_array($k, $w))) continue;
+      if (!is_object($ch) || !property_exists($ch, 'cur')) continue;
+      $new = merge_key($k, $s->$k ?? null, $ch->base ?? null, $ch->cur);
+      if ($k === 'users') { // owner login can never be removed or switched off
+        $hasOwner = false; foreach ($new as $x) if (($x->role ?? '') === 'owner') { $x->on = true; $hasOwner = true; }
+        if (!$hasOwner) continue;
+        foreach ($new as $x) if ($x->id === $u->id && $x->pin !== $u->pin) { // owner changed own PIN: keep this screen signed in
+          $ss = jread('sessions.json', new stdClass); $h = token_hash($_SERVER['HTTP_X_TOKEN'] ?? '');
+          if (isset($ss->$h)) { $ss->$h->pinh = hash('sha256', $x->pin); jwrite('sessions.json', $ss); }
+        }
+      }
+      if (enc($new) !== enc($s->$k ?? null)) { $s->$k = $new; $changed = true; }
+    }
+    if ($changed) { $s->_rev++; }
+    jwrite('state.json', $s);
+    out(200, payload($s, $u, false));
+  });
+case 'history':
+  $s = load_state(); $u = session_user($s); if ($u->role !== 'owner') out(403, ['error' => 'owner only']);
+  $d = preg_replace('/[^0-9-]/', '', $_GET['day'] ?? '');
+  $h = jread('history/'.substr($d, 0, 7).'.json', new stdClass);
+  out(200, ['day' => $d, 'rec' => $h->$d ?? null]);
+case 'backup':
+  $s = load_state(); $u = session_user($s); if ($u->role !== 'owner') out(403, ['error' => 'owner only']);
+  $h = []; foreach (glob(DATA.'/history/*.json') as $f) $h[basename($f, '.json')] = json_decode(file_get_contents($f));
+  header('Content-Disposition: attachment; filename="apnachulha-backup-'.date('Y-m-d').'.json"');
+  out(200, ['made' => date('c'), 'state' => $s, 'history' => $h]);
+default:
+  out(404, ['error' => 'unknown']);
+}

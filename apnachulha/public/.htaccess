@@ -1,0 +1,8 @@
+Options -Indexes
+DirectoryIndex index.html
+<FilesMatch "\.(json|md)$">
+  Require all denied
+</FilesMatch>
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options nosniff
+</IfModule>
