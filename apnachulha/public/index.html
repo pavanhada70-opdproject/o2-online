@@ -166,6 +166,18 @@ td.r,th.r{text-align:right}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){table{font-size:14px}.brand b{font-size:22px}nav{margin-left:0}nav a{padding:6px 10px}}
 body:not([data-in]) #app-head{display:none}
+@media(max-width:640px){
+ .card,.wrap>*{min-width:0}
+ table.stack,table.stack tbody{display:block;width:100%}
+ table.stack thead{display:none}
+ table.stack tr{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+ table.stack td{display:block;border:0;padding:0}
+ .mtab td:nth-child(1){min-width:2.2em}.mtab td:nth-child(2){flex:1 1 60%}.mtab td:nth-child(3){display:none}
+ .mtab td:nth-child(4) input{width:90px}.mtab td:last-child{margin-left:auto}
+ .utab td:nth-child(1){flex:1 1 100%}.utab td:nth-child(1) input{width:100%}
+ .utab td:nth-child(2){flex:1 1 auto;font-weight:600}.utab td:last-child{flex:1 1 100%}.utab td:last-child .row{justify-content:flex-start!important}
+ #addUser label,#addDish label{flex:1 1 100%}#addUser select{width:100%}
+}
 .quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}
 .qbtn{display:grid;gap:2px;text-align:left;padding:14px 16px;border-radius:14px;border:2px solid var(--line);background:var(--card);text-decoration:none;color:inherit;font:inherit;min-height:64px;cursor:pointer}
 .qbtn:hover{border-color:var(--mar2)}.qbtn b{font-size:18px;color:var(--mar2)}.qbtn span{font-size:14px;color:var(--mut)}

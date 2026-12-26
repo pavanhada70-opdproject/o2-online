@@ -386,7 +386,7 @@ function ownMenu() {
  <p class="hi">Change a price and it applies to new orders at once. Switch a dish off when it is finished for the day.</p>
  <form id="addDish" class="row" style="margin:10px 0;align-items:end"><label class="f sp">New dish (English)<input id="adEn" required></label><label class="f sp">हिंदी नाम<input id="adHi"></label>
  <label class="f">Section<select id="adCat">${CATS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label><label class="f">Price ₹<input id="adPr" type="number" min="0" required style="width:100px"></label><button class="btn p" type="submit">Add dish</button></form>
- <div class="scroll"><table class="mtab"><thead><tr><th>#</th><th>Dish</th><th>Section</th><th>Price ₹</th><th>On menu</th><th></th></tr></thead><tbody>
+ <div class="scroll"><table class="mtab stack"><thead><tr><th>#</th><th>Dish</th><th>Section</th><th>Price ₹</th><th>On menu</th><th></th></tr></thead><tbody>
  ${D.menu.filter(m => !q || m.en.toLowerCase().includes(q) || (m.hi || '').includes(q)).map(m => `<tr><td class="n">${m.code}</td><td>${esc(m.en)}<div class="hi">${esc(m.hi || '')}${m.vars ? ' · ' + m.vars.map(v => esc(v.n) + ' ' + v.p).join(' / ') : ''}</div></td><td>${(CATS.find(c => c[0] === m.cat) || ['', ''])[1]}</td>
   <td><input type="number" min="0" value="${m.price}" data-act="price" data-id="${m.id}" aria-label="Price of ${esc(m.en)}"></td><td><input type="checkbox" class="sw" ${m.on ? 'checked' : ''} data-act="onoff" data-id="${m.id}" aria-label="${esc(m.en)} available"></td><td><button class="btn s" data-act="dedit" data-id="${m.id}">Edit</button></td></tr>`).join('')}
  </tbody></table></div></section>`;
@@ -409,7 +409,7 @@ function ownStaff() {
   const st = D.set;
   return `<div class="grid2">
  <section class="card" style="grid-column:1/-1"><h2>Who can log in</h2><p class="hi">Only the logins below can open the system. You can add, rename, move to another screen, change the PIN of, switch off or remove any login. Each person has their own PIN, so every order, edit and discount shows who did it. A new PIN or switching a login off signs that person out at once.</p>
- <div class="scroll"><table><thead><tr><th>Name</th><th>Login ID</th><th>Screen</th><th>On</th><th></th></tr></thead><tbody>
+ <div class="scroll"><table class="stack utab"><thead><tr><th>Name</th><th>Login ID</th><th>Screen</th><th>On</th><th></th></tr></thead><tbody>
  ${D.users.map((u, i) => `<tr><td><input value="${esc(u.name)}" data-act="uname" data-i="${i}" aria-label="Name" style="min-height:38px;padding:4px 8px"></td><td class="n">${esc(u.id)}</td><td>${u.role === 'owner' ? 'Owner' : `<select data-act="urole" data-i="${i}" aria-label="Screen" style="min-height:38px;padding:4px 8px">${['captain','cashier','kitchen'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${ROLE_NAME[r]}</option>`).join('')}</select>`}</td>
   <td>${u.role === 'owner' ? '<span class="pill ok">Always</span>' : `<input type="checkbox" class="sw" ${u.on !== false ? 'checked' : ''} data-act="uon" data-i="${i}" aria-label="${esc(u.name)} can log in">`}</td>
   <td class="r"><div class="row" style="justify-content:flex-end;gap:6px"><button class="btn s" data-act="upin" data-i="${i}">Change PIN</button>${u.role === 'owner' ? '' : `<button class="btn s" data-act="udel" data-i="${i}">Remove</button>`}</div></td></tr>`).join('')}</tbody></table></div>
