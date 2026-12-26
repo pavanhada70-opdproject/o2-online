@@ -8,9 +8,9 @@ const CATS = [
  ['dal','Dal','दाल'],['veg','Seasonal veg','सीजनल वेज'],['rice','Rice','चावल'],['thali','Thali','थाली'],['tandoor','Garam tandoor','गरम तंदूर'],['bev','Chai & beverages','चाय और पेय']];
 const STN = { main: 'Main kitchen', chinese: 'Chinese & soups', tandoor: 'Tandoor', bev: 'Tea & drinks' };
 const CAT_STN = { soup: 'chinese', chinese: 'chinese', tandoor: 'tandoor', bev: 'bev' };
-const ROLE_NAME = { owner: 'Owner', cashier: 'Billing counter', captain: 'Order taker', kitchen: 'Kitchen' };
+const ROLE_NAME = { owner: 'Owner', cashier: 'Reception / billing', captain: 'Waiter', kitchen: 'Kitchen' };
 const VIEWS_FOR = { owner: ['owner','billing','captain','kitchen'], cashier: ['billing','captain'], captain: ['captain'], kitchen: ['kitchen'] };
-const VIEW_NAME = { captain: 'Order taker', kitchen: 'Kitchen', billing: 'Billing counter', owner: 'Owner' };
+const VIEW_NAME = { captain: 'Take order', kitchen: 'Kitchen', billing: 'Billing & cash', owner: 'Owner' };
 const WKEYS = { owner: null, cashier: ['menu','orders','kots','bills','voids','dues','ctr'], captain: ['orders','kots','ctr'], kitchen: ['menu','kots'] };
 const MIN = 60000, now = () => Date.now();
 
@@ -129,7 +129,7 @@ function capOrder() {
   <div style="margin-top:6px">${its.map(l => `<div class="hi" style="padding:3px 0">${l.qty} × ${esc(lname(l))}${l.note ? ' · ' + esc(l.note) : ''}</div>`).join('')}</div></details>` : '';
   const n = c.draft.reduce((s, l) => s + l.qty, 0), amt = c.draft.reduce((s, l) => s + lp(l) * l.qty, 0);
   return `<div class="row"><button class="btn s" data-act="back">← All tables</button><span class="sp"></span>
-  ${its.length ? `<button class="btn s" data-act="askbill" ${o && o.billReq ? 'disabled' : ''}>${o && o.billReq ? 'Bill asked' : 'Ask for bill'}</button>` : ''}</div>
+  ${its.length ? (can('billing') ? `<button class="btn s p" data-act="gobill" data-t="${esc(c.table)}">Bill &amp; collect cash →</button>` : `<button class="btn s" data-act="askbill" ${o && o.billReq ? 'disabled' : ''}>${o && o.billReq ? 'Bill asked' : 'Ask for bill'}</button>`) : ''}</div>
  ${sent}
  <input id="cq" type="search" placeholder="Search dish, हिंदी नाम or number" value="${esc(c.q)}" aria-label="Search menu" autocomplete="off">
  <div class="chips" role="group" aria-label="Category"><button class="chip" aria-pressed="${c.cat === 'all'}" data-act="ccat" data-c="all">All</button>${CATS.filter(([k]) => D.menu.some(m => m.cat === k)).map(([k, nm]) => `<button class="chip" aria-pressed="${c.cat === k}" data-act="ccat" data-c="${k}">${nm}</button>`).join('')}</div>
@@ -191,7 +191,7 @@ function bilView() {
   const b = S.bil; if (b.sel && !runs().some(o => o.table === b.sel)) b.sel = null;
   const open = D.dues.filter(d => !d.paidTs);
   return `<div class="wrap">
- <div class="row" style="margin-top:14px"><h2 class="sp">Billing counter</h2><button class="btn p" data-act="newbill" title="Shortcut F2">+ New counter bill (F2)</button></div>
+ <div class="row" style="margin-top:14px"><h2 class="sp">Billing counter</h2>${can('captain') ? '<a class="btn" href="#captain">Take a table order</a>' : ''}<button class="btn p" data-act="newbill" title="Shortcut F2">+ New counter bill (F2)</button></div>
  <div class="bill-l">
  <section class="card"><h3 style="margin-bottom:10px">Open tables and parcels</h3><div class="runs">
  ${runs().map(o => { const pend = openKots(o.table).filter(k => k.status === 'New' || k.status === 'Cooking').length;
@@ -290,13 +290,18 @@ function ownView() {
   const o = S.own, sales = LB().reduce((s, b) => s + b.total, 0), coll = LB().reduce((s, b) => s + b.paid, 0) + D.dues.filter(d => d.paidTs && isToday(d.paidTs)).reduce((s, d) => s + d.amt, 0), n = LB().length;
   const open = runs().filter(x => tableItems(x.table).length), openAmt = open.reduce((s, x) => s + tableTotal(x.table), 0);
   const kit = LB().map(b => b.kitMin).filter(x => x != null), avgKit = kit.length ? Math.round(kit.reduce((s, x) => s + x, 0) / kit.length) : 0;
-  const tabs = [['today', 'Today'], ['days', 'Past days'], ['menu', 'Menu & prices'], ['staff', 'Logins & settings']];
+  const tabs = [['today', 'Today'], ['days', 'Past days'], ['menu', 'Menu & prices'], ['staff', 'Staff & logins']];
   return `<section class="hero"><div class="wrap">
  <div class="row"><h1 class="sp">${rs(sales)} sales today</h1><span style="opacity:.85">${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>
  <div style="opacity:.9">${n} bill${n === 1 ? '' : 's'} closed, ${open.length} table${open.length === 1 ? '' : 's'} still eating worth ${rs(openAmt)} more. Collected ${rs(coll)}.</div>
  <div class="kpis">${[[rs(n ? sales / n : 0), 'Average bill'], [open.length + ' / ' + allTables().length, 'Tables in use'], [avgKit ? avgKit + ' min' : '–', 'Average kitchen time'], [D.voids.length, 'Edits & discounts to check']].map(([v, k]) => `<div class="kpi"><div class="v n">${v}</div><div class="k">${k}</div></div>`).join('')}</div>
  </div></section>
- <div class="wrap"><div class="chips" style="margin-top:14px" role="tablist">${tabs.map(([k, t]) => `<button class="chip" role="tab" aria-selected="${o.tab === k}" aria-pressed="${o.tab === k}" data-act="otab" data-t="${k}">${t}</button>`).join('')}</div>
+ <div class="wrap"><div class="quick" style="margin-top:14px">
+  <a class="qbtn" href="#captain"><b>Take order</b><span>Pick a table, send to kitchen</span></a>
+  <a class="qbtn" href="#billing"><b>Billing &amp; cash</b><span>Bill tables and parcels</span></a>
+  <a class="qbtn" href="#kitchen"><b>Kitchen screen</b><span>See what is cooking</span></a>
+  <button class="qbtn" data-act="gotab" data-t="staff"><b>Staff &amp; logins</b><span>Give IDs and PINs to your people</span></button></div>
+ <div class="chips" style="margin-top:14px" role="tablist">${tabs.map(([k, t]) => `<button class="chip" role="tab" aria-selected="${o.tab === k}" aria-pressed="${o.tab === k}" data-act="otab" data-t="${k}">${t}</button>`).join('')}</div>
  ${o.tab === 'today' ? ownToday() : o.tab === 'days' ? ownDays() : o.tab === 'menu' ? ownMenu() : ownStaff()}</div>`;
 }
 function bars(rows, cls) { const mx = Math.max(1, ...rows.map(r => r[1])); return rows.length ? `<div class="bars">${rows.map(([k, v, lab]) => `<div class="bar"><span>${esc(k)}</span><span class="tr"><span class="fl ${cls || ''}" style="width:${(v / mx * 100).toFixed(1)}%;display:block"></span></span><b class="n">${lab ?? v}</b></div>`).join('')}</div>` : '<p class="hi">No bills yet today.</p>'; }
@@ -374,8 +379,9 @@ function ownStaff() {
  ${D.users.map((u, i) => `<tr><td><input value="${esc(u.name)}" data-act="uname" data-i="${i}" aria-label="Name" style="min-height:38px;padding:4px 8px"></td><td class="n">${esc(u.id)}</td><td>${u.role === 'owner' ? 'Owner' : `<select data-act="urole" data-i="${i}" aria-label="Screen" style="min-height:38px;padding:4px 8px">${['captain','cashier','kitchen'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${ROLE_NAME[r]}</option>`).join('')}</select>`}</td>
   <td>${u.role === 'owner' ? '<span class="pill ok">Always</span>' : `<input type="checkbox" class="sw" ${u.on !== false ? 'checked' : ''} data-act="uon" data-i="${i}" aria-label="${esc(u.name)} can log in">`}</td>
   <td class="r"><div class="row" style="justify-content:flex-end;gap:6px"><button class="btn s" data-act="upin" data-i="${i}">Change PIN</button>${u.role === 'owner' ? '' : `<button class="btn s" data-act="udel" data-i="${i}">Remove</button>`}</div></td></tr>`).join('')}</tbody></table></div>
- <form id="addUser" class="row" style="margin-top:12px;align-items:end"><label class="f sp">Name<input id="auName" required placeholder="e.g. Ramesh"></label><label class="f sp">Login ID<input id="auId" required placeholder="e.g. ramesh" autocapitalize="none"></label>
- <label class="f">Screen<select id="auRole"><option value="captain">Order taker</option><option value="cashier">Billing counter</option><option value="kitchen">Kitchen</option></select></label><button class="btn p" type="submit">Add login</button></form></section>
+ <form id="addUser" class="row" style="margin-top:12px;align-items:end"><label class="f sp">Name<input id="auName" required placeholder="e.g. Ramesh"></label><label class="f sp">Login ID<input id="auId" required placeholder="e.g. ramesh or mobile no." autocapitalize="none"></label>
+ <label class="f sp">PIN (6 to 8 digits)<input id="auPin" inputmode="numeric" placeholder="leave empty for a random PIN"></label>
+ <label class="f">Job<select id="auRole"><option value="cashier">Reception / billing (takes orders and cash)</option><option value="captain">Waiter (takes orders)</option><option value="kitchen">Kitchen</option></select></label><button class="btn p" type="submit">Add login</button></form></section>
  <section class="card"><h2>Bill details</h2><form id="setForm" style="display:grid;gap:10px;margin-top:8px">
  <label class="f">Restaurant name<input id="sShop" value="${esc(st.shop)}"></label><label class="f">Address<input id="sAddr" value="${esc(st.addr)}"></label>
  <label class="f">Phone on bill<input id="sPh" value="${esc(st.ph)}"></label><label class="f">GSTIN<input id="sGstin" value="${esc(st.gstin)}" placeholder="Leave empty if none"></label>
@@ -418,6 +424,8 @@ document.addEventListener('click', e => {
     case 'rvar': c.draft[+el.dataset.i].v = el.dataset.v; capReview(); break;
     case 'rnote': { const l = c.draft[+el.dataset.i], t = el.dataset.t, p = l.note ? l.note.split(', ') : []; l.note = (p.includes(t) ? p.filter(x => x !== t) : [...p, t]).join(', '); capReview(); break; }
     case 'sendkot': { const nos = sendKot(c.table, c.draft, ME.name, $('#knote').value.trim()); close(); toast(`Sent to kitchen: KOT ${nos.join(', ')}`); c.draft = []; c.table = null; render(); break; }
+    case 'gobill': { if (c.draft.length) { toast('Send the new items to the kitchen first'); break; } const t = el.dataset.t; c.table = null; Object.assign(b, { sel: t, disc: 0, paid: '', cust: '', ph: '', q: '', mode: 'Cash' }); location.hash === '#billing' ? render() : (location.hash = 'billing'); break; }
+    case 'gotab': S.own.tab = el.dataset.t; location.hash === '#owner' ? render() : (location.hash = 'owner'); break;
     case 'askbill': ensureOrder(c.table).billReq = true; toast('Billing counter told: ' + c.table + ' wants the bill'); c.table = null; render(); break;
     case 'served': { const k = K(el.dataset.no); if (k) k.status = 'Served'; render(); break; }
     case 'close': close(); if (dirtyView) safeRender(); break;
@@ -500,7 +508,8 @@ document.addEventListener('submit', e => {
     D.menu.push(m); D.voids.push({ id: uid(), ts: now(), t: `New dish ${m.en} at ${rs(m.price)}`, by: ME.name, why: 'Menu update' }); toast(m.en + ' added as #' + m.code); render(); }
   else if (f.id === 'addUser') { const id = $('#auId').value.trim().toLowerCase().replace(/\s+/g, ''); if (!/^[a-z0-9._-]{3,30}$/.test(id)) { toast('Login ID: 3 to 30 letters or numbers, no spaces'); return; }
     if (D.users.some(u => u.id === id)) { toast('That login ID is already used'); return; }
-    const p = newPin(), u = { id, name: $('#auName').value.trim(), role: $('#auRole').value, on: true, pin: p }; D.users.push(u); render();
+    const pp = $('#auPin').value.trim(); if (pp && !/^\d{6,8}$/.test(pp)) { toast('PIN must be 6 to 8 digits'); return; } if (pp && D.users.some(x => x.pin === pp)) { toast('Choose a different PIN'); return; }
+    const p = pp || newPin(), u = { id, name: $('#auName').value.trim(), role: $('#auRole').value, on: true, pin: p }; D.users.push(u); render();
     modal(`<h2>Login added</h2><p>${esc(u.name)}: login ID <b>${esc(id)}</b>, PIN <b style="font-size:26px;letter-spacing:.1em">${p}</b></p><p class="hi">Note it down now. It is not shown again.</p><button class="btn p" data-act="close">Done</button>`); }
   else if (f.id === 'setForm') { Object.assign(D.set, { shop: $('#sShop').value.trim() || D.set.shop, addr: $('#sAddr').value.trim(), ph: $('#sPh').value.trim(), gstin: $('#sGstin').value.trim().toUpperCase(), gst: +$('#sGst').value, lateMin: Math.max(5, +$('#sLate').value || 15) }); toast('Saved'); render(); }
   else if (f.id === 'tblForm') { const areas = $('#tblTxt').value.split('\n').map(l => l.split(':')).filter(p => p.length > 1 && p[0].trim()).map(([a, ...r]) => [a.trim(), r.join(':').split(/[\s,]+/).map(x => x.trim().toUpperCase()).filter(Boolean)]).filter(a => a[1].length);

@@ -166,6 +166,9 @@ td.r,th.r{text-align:right}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){table{font-size:14px}.brand b{font-size:22px}nav{margin-left:0}nav a{padding:6px 10px}}
 body:not([data-in]) #app-head{display:none}
+.quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}
+.qbtn{display:grid;gap:2px;text-align:left;padding:14px 16px;border-radius:14px;border:2px solid var(--line);background:var(--card);text-decoration:none;color:inherit;font:inherit;min-height:64px;cursor:pointer}
+.qbtn:hover{border-color:var(--mar2)}.qbtn b{font-size:18px;color:var(--mar2)}.qbtn span{font-size:14px;color:var(--mut)}
 .login{max-width:420px;margin:40px auto;padding:0 16px}
 .login .card{display:grid;gap:14px}
 .who{font-size:13px;opacity:.85}
