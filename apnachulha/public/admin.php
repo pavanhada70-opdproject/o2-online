@@ -10,11 +10,11 @@ if ($post && !hash_equals($_SESSION['csrf'], $_POST['csrf'] ?? '')) { http_respo
 
 if ($post && ($_POST['do'] ?? '') === 'login') {
   $ok = with_lock(function () {
-    $att = jread('admin-attempts.json', new stdClass); $now = time(); $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-    $mine = array_values(array_filter($att->$ip ?? [], fn($t) => $t > $now - 900));
-    if (count($mine) >= 5) return null;
+    $att = jread('admin-attempts.json', new stdClass); $now = time(); $ip = real_ip();
+    $mine = recent($att->$ip ?? [], 900); $all = recent($att->all ?? [], 86400);
+    if (count($mine) >= 5 || count($all) >= 30) return null;
     if (is_super_login(strtolower(trim($_POST['id'] ?? '')), $_POST['pw'] ?? '')) { unset($att->$ip); jwrite('admin-attempts.json', $att); return true; }
-    $mine[] = $now; $att->$ip = $mine; jwrite('admin-attempts.json', $att); return false;
+    $mine[] = $now; $att->$ip = $mine; $all[] = $now; $att->all = $all; jwrite('admin-attempts.json', $att); sleep(1); return false;
   });
   if ($ok) { session_regenerate_id(true); $_SESSION['adm'] = 1; } else $msg = $ok === null ? 'Too many wrong tries. Wait 15 minutes.' : 'Wrong password.';
 }

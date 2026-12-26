@@ -26,6 +26,12 @@ const IDF = ['bills'=>'no','kots'=>'no','menu'=>'id','users'=>'id','orders'=>'ta
 const DAILY = ['bills','voids','exp'];
 
 function enc($v) { return json_encode($v, JF); }
+function real_ip() {
+  // Railway's proxy sits in front, so REMOTE_ADDR is an internal address that changes. Use the address the proxy saw.
+  $x = $_SERVER['HTTP_X_REAL_IP'] ?? ''; if (!$x && !empty($_SERVER['HTTP_X_FORWARDED_FOR'])) $x = trim(explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])[0]);
+  return filter_var($x, FILTER_VALIDATE_IP) ? $x : ($_SERVER['REMOTE_ADDR'] ?? '');
+}
+function recent($arr, $secs) { $now = time(); return array_values(array_filter((array)$arr, fn($t) => $t > $now - $secs)); }
 function out($code, $arr) { http_response_code($code); header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); echo enc($arr); exit; }
 
 function ensure_dirs() {

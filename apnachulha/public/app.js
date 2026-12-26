@@ -595,8 +595,8 @@ async function logout() {
 }
 async function doLogin(f) {
   const b = f.querySelector('button[type=submit]'); b.disabled = true;
-  try { const p = await api('login', { user: $('#lUser').value.trim().toLowerCase(), pin: $('#lPin').value });
-    TOKEN = p.token; LS.set('act', TOKEN); $('#lPin').value = ''; SNAP = {}; KEYS = []; startSession(p); }
+  try { const p = await api('login', { user: $('#lUser').value.trim().toLowerCase(), pin: $('#lPin').value, dev: LS.get('dev') || '' });
+    if (p.dev) LS.set('dev', p.dev); TOKEN = p.token; LS.set('act', TOKEN); $('#lPin').value = ''; SNAP = {}; KEYS = []; startSession(p); }
   catch (err) { toast(err.status ? err.message : 'No internet. Check the connection and try again.'); }
   b.disabled = false;
 }
