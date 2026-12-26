@@ -102,7 +102,7 @@ case 'sync':
     foreach (($in->changes ?? new stdClass) as $k => $ch) {
       if ($k === '' || $k[0] === '_' || !($w === '*' || in_array($k, $w))) continue;
       if (!is_object($ch) || !property_exists($ch, 'cur')) continue;
-      $new = merge_key($k, $s->$k ?? null, $ch->base ?? null, $ch->cur);
+      $new = ($u->role !== 'owner' && in_array($k, ['bills', 'voids'])) ? only_add($k, $s->$k ?? null, $ch->base ?? null, $ch->cur) : merge_key($k, $s->$k ?? null, $ch->base ?? null, $ch->cur);
       if ($k === 'users') { // owner login can never be removed or switched off
         $hasOwner = false; foreach ($new as $x) if (($x->role ?? '') === 'owner') { $x->on = true; $hasOwner = true; }
         if (!$hasOwner) continue;

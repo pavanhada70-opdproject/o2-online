@@ -240,13 +240,47 @@ function receipt(b) {
   L.push(ln, r('TOTAL', 'Rs ' + b.total.toFixed(2)), r('Paid (' + b.mode + ')', b.paid.toFixed(2))); if (b.paid < b.total) L.push(r('Balance due', (b.total - b.paid).toFixed(2)));
   L.push(ln, c('Thank you! Visit again'), c('Desi Taste... Desi Style')); return L.join('\n');
 }
+function ebModal() {
+  const e = S.eb, sub = e.items.reduce((t, l) => t + l.p * l.qty, 0), disc = Math.max(0, Math.min(sub, Math.round(+e.disc || 0))), gst = Math.round((sub - disc) * e.g) / 100, total = Math.round(sub - disc + gst);
+  const paid = e.paid === '' ? total : Math.max(0, Math.round(+e.paid || 0));
+  modal(`<h2>Edit bill ${e.no} · ${esc(e.table)}</h2>
+  <div style="display:grid;gap:6px">${e.items.map((l, i) => `<div class="row" style="align-items:center;gap:6px"><span class="sp">${esc(l.n)}</span>
+   <button class="btn s" data-act="ebq" data-i="${i}" data-d="-1" aria-label="One less">−</button><b class="n" style="min-width:2ch;text-align:center">${l.qty}</b><button class="btn s" data-act="ebq" data-i="${i}" data-d="1" aria-label="One more">+</button>
+   <label class="f" style="width:84px">Rate<input class="ebp" data-i="${i}" type="number" min="0" value="${l.p}"></label><button class="btn s" style="color:var(--bad)" data-act="ebrm" data-i="${i}">Remove</button></div>`).join('') || '<p class="hi">No items left. Use Delete bill instead.</p>'}</div>
+  <div style="position:relative;margin-top:8px"><label class="f">Add a dish<input id="ebq" placeholder="Search dish or number" autocomplete="off"></label><div class="res" id="ebres" hidden></div></div>
+  <div class="row" style="align-items:end;margin-top:8px"><label class="f sp">Discount ₹<input id="ebDisc" type="number" min="0" value="${e.disc || 0}"></label>
+   <label class="f sp">Payment<select id="ebMode">${['Cash','UPI','Card','Cash+UPI'].map(m => `<option ${m === e.mode ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+   <label class="f sp">Received ₹<input id="ebPaid" type="number" min="0" value="${e.paid === '' ? total : e.paid}"></label></div>
+  ${paid < total ? `<div class="row"><label class="f sp">Customer name (for the due)<input id="ebCust" value="${esc(e.cust)}"></label><label class="f sp">Phone<input id="ebPh" inputmode="tel" value="${esc(e.ph)}"></label></div>` : ''}
+  <p style="margin:8px 0" id="ebsum">Subtotal ${rs2(sub)}${disc ? ' · Discount −' + rs(disc) : ''}${gst ? ' · GST ' + rs2(gst) : ''} · <b>Total ${rs(total)}</b>${paid < total ? ' · <span class="pill w">Due ' + rs(total - paid) + '</span>' : ''}</p>
+  <div class="row"><button class="btn" data-act="ebback">Back</button><span class="sp"></span><button class="btn p" data-act="ebsave2" ${e.items.length ? '' : 'disabled'}>Save changes</button></div>`);
+}
+function ebRead() {
+  const e = S.eb; if (!e || !$('#ebDisc')) return; document.querySelectorAll('.ebp').forEach(x => { const l = e.items[+x.dataset.i]; if (l) l.p = Math.max(0, +x.value || 0); });
+  e.disc = +$('#ebDisc').value || 0; e.mode = $('#ebMode').value; const pv = $('#ebPaid').value; e.paid = pv === '' ? '' : +pv; if ($('#ebCust')) { e.cust = $('#ebCust').value; e.ph = $('#ebPh').value; }
+}
+function ebSave() {
+  ebRead(); const e = S.eb, bl = D.bills.find(x => x.no === e.no); if (!bl) { toast('This bill is no longer in today\'s list'); close(); return; }
+  const sub = e.items.reduce((t, l) => t + l.p * l.qty, 0), disc = Math.max(0, Math.min(sub, Math.round(+e.disc || 0))), gst = Math.round((sub - disc) * e.g) / 100, total = Math.round(sub - disc + gst);
+  const paid = Math.min(total, e.paid === '' ? total : Math.max(0, Math.round(+e.paid || 0)));
+  if (paid < total && !e.cust.trim()) { toast('Enter the customer name for the balance due'); $('#ebCust')?.focus(); return; }
+  const fmt = it => it.map(l => `${l.qty}× ${l.n} @${l.p}`).join(', ');
+  const before = `${fmt(bl.items)}; total ${rs(bl.total)}, ${bl.mode} ${rs(bl.paid)}`, after = `${fmt(e.items)}; total ${rs(total)}, ${e.mode} ${rs(paid)}`;
+  if (before === after && disc === bl.disc) { toast('Nothing changed'); return; }
+  D.voids.push({ id: uid(), ts: now(), t: `Bill ${bl.no} (${bl.table}) edited. Before: ${before}. After: ${after}`, by: ME.name, why: 'Owner edit' });
+  Object.assign(bl, { items: e.items.map(l => ({ ...l })), sub, disc, gst, total, paid, mode: e.mode, cust: e.cust.trim(), ph: digits(e.ph), edited: now() });
+  const du = D.dues.find(d => d.bill === bl.no && !d.paidTs);
+  if (paid < total) { if (du) Object.assign(du, { amt: total - paid, name: bl.cust, ph: bl.ph }); else D.dues.push({ id: uid(), name: bl.cust, ph: bl.ph, amt: total - paid, bill: bl.no, ts: now() }); }
+  else if (du) D.dues = D.dues.filter(d => d !== du);
+  S.eb = null; render(); toast('Bill ' + bl.no + ' updated'); billModal(bl, 'Bill');
+}
 function billModal(bill, title) {
   modal(`<h2>${title}</h2><div class="receipt" id="rcpt">${esc(receipt(bill))}</div>${waBox(bill)}
   ${bill.cancelled ? `<p class="pill b">Cancelled: ${esc(bill.cancelled)}</p>` : ''}
-  ${isOwner() && !bill.cancelled && title === 'Bill' ? `<details class="card" style="padding:10px"><summary><b>Change this bill</b></summary><div style="display:grid;gap:8px;margin-top:8px">
-   <div class="row" style="align-items:end"><label class="f sp">Payment mode<select id="ebMode">${['Cash','UPI','Card','Cash+UPI'].map(m => `<option ${m === bill.mode ? 'selected' : ''}>${m}</option>`).join('')}</select></label><label class="f sp">Amount received<input id="ebPaid" type="number" min="0" value="${bill.paid}"></label><button class="btn" data-act="ebsave" data-no="${bill.no}">Save change</button></div>
-   <div class="row" style="align-items:end"><label class="f sp">Reason to cancel<input id="ebWhy" placeholder="e.g. entered twice"></label><button class="btn" style="color:var(--bad)" data-act="ebcancel" data-no="${bill.no}">Cancel bill</button></div>
-   <p class="hi" style="margin:0">Every change is kept in the edits list with your name.</p></div></details>` : ''}
+  ${isOwner() && !bill.cancelled && title === 'Bill' && D.bills.some(x => x.no === bill.no) ? `<div class="card" style="padding:10px;display:grid;gap:8px"><b>Owner: change this bill</b>
+   <div class="row"><button class="btn" data-act="ebopen" data-no="${bill.no}">Edit bill</button><span class="sp"></span></div>
+   <div class="row" style="align-items:end"><label class="f sp">Reason to delete<input id="ebWhy" placeholder="e.g. entered twice"></label><button class="btn" style="color:var(--bad)" data-act="ebdel" data-no="${bill.no}">Delete bill</button></div>
+   <p class="hi" style="margin:0">Every edit and delete is kept in the edits list with your name.</p></div>` : ''}
   <div class="row"><button class="btn" data-act="close">Close</button><button class="btn" data-act="print">Print</button><span class="sp"></span>${can('billing') && title !== 'Bill' ? '<button class="btn p" data-act="newbill">Next counter bill</button>' : ''}</div>`);
 }
 function saveBill() {
@@ -451,14 +485,18 @@ document.addEventListener('click', e => {
     case 'bsave': saveBill(); break;
     case 'duepaid': { const d = D.dues.find(x => x.id === el.dataset.id); if (d) { d.paidTs = now(); toast(rs(d.amt) + ' received from ' + d.name); } render(); break; }
     case 'showbill': { const bl = D.bills.find(x => x.no === +el.dataset.no); if (bl) billModal(bl, 'Bill'); break; }
-    case 'ebsave': { const bl = D.bills.find(x => x.no === +el.dataset.no), mode = $('#ebMode').value, paid = Math.max(0, Math.min(bl.total, Math.round(+$('#ebPaid').value || 0)));
-      if (mode === bl.mode && paid === bl.paid) { toast('Nothing changed'); break; }
-      D.voids.push({ id: uid(), ts: now(), t: `Bill ${bl.no} changed: ${bl.mode} ${rs(bl.paid)} → ${mode} ${rs(paid)}`, by: ME.name, why: 'Owner correction' });
-      const du = D.dues.find(d => d.bill === bl.no && !d.paidTs); if (paid < bl.total) { if (du) du.amt = bl.total - paid; else D.dues.push({ id: uid(), name: bl.cust || 'Customer', ph: bl.ph, amt: bl.total - paid, bill: bl.no, ts: now() }); } else if (du) D.dues = D.dues.filter(d => d !== du);
-      bl.mode = mode; bl.paid = paid; close(); toast('Bill ' + bl.no + ' updated'); render(); break; }
-    case 'ebcancel': { const bl = D.bills.find(x => x.no === +el.dataset.no), why = $('#ebWhy').value.trim(); if (!why) { toast('Write the reason first'); $('#ebWhy').focus(); break; }
-      bl.cancelled = why; D.dues = D.dues.filter(d => !(d.bill === bl.no && !d.paidTs)); D.voids.push({ id: uid(), ts: now(), t: `Bill ${bl.no} (${bl.table}, ${rs(bl.total)}) cancelled`, by: ME.name, why });
-      close(); toast('Bill ' + bl.no + ' cancelled'); render(); break; }
+    case 'ebopen': { const bl = D.bills.find(x => x.no === +el.dataset.no); if (!bl) break;
+      S.eb = { no: bl.no, table: bl.table, items: bl.items.map(l => ({ ...l })), disc: bl.disc || 0, g: bl.gstPct || 0, mode: bl.mode, paid: bl.paid, cust: bl.cust || '', ph: bl.ph || '' }; ebModal(); break; }
+    case 'ebq': { ebRead(); const l = S.eb.items[+el.dataset.i]; l.qty = Math.max(1, l.qty + +el.dataset.d); S.eb.paid = ''; ebModal(); break; }
+    case 'ebrm': ebRead(); S.eb.items.splice(+el.dataset.i, 1); S.eb.paid = ''; ebModal(); break;
+    case 'ebadd': { ebRead(); const m = M(el.dataset.id); if (!m) break; const l = S.eb.items.find(x => x.id === m.id && x.p === m.price); if (l) l.qty++; else S.eb.items.push({ id: m.id, n: m.en, qty: 1, p: m.price }); S.eb.paid = ''; ebModal(); break; }
+    case 'ebsave2': ebSave(); break;
+    case 'ebback': { const bl = D.bills.find(x => x.no === S.eb.no); S.eb = null; bl ? billModal(bl, 'Bill') : close(); break; }
+    case 'ebdel': { const bl = D.bills.find(x => x.no === +el.dataset.no), why = $('#ebWhy').value.trim(); if (!bl) break; if (!why) { toast('Write the reason first'); $('#ebWhy').focus(); break; }
+      if (!confirm(`Delete bill ${bl.no} (${bl.table}, ${rs(bl.total)})? It will leave today's sales.`)) break;
+      D.bills = D.bills.filter(x => x !== bl); D.dues = D.dues.filter(d => !(d.bill === bl.no && !d.paidTs));
+      D.voids.push({ id: uid(), ts: now(), t: `Bill ${bl.no} (${bl.table}, ${rs(bl.total)}, ${bl.mode}) deleted. It had: ${bl.items.map(l => `${l.qty}× ${l.n} @${l.p}`).join(', ')}`, by: ME.name, why });
+      close(); toast('Bill ' + bl.no + ' deleted'); render(); break; }
     case 'dedit': dishModal(M(el.dataset.id)); break;
     case 'dsave': { const m = M(el.dataset.id), en = $('#deEn').value.trim(); if (!en) { toast('Name is needed'); break; }
       const vars = $('#deVars').value.split(',').map(x => x.split(':')).filter(p => p[0].trim()).map(([n, pr]) => ({ n: n.trim(), p: Math.max(0, Math.round(+pr || +$('#dePr').value || 0)) }));
@@ -481,6 +519,10 @@ document.addEventListener('input', e => {
   const t = e.target; if (!ME) return;
   if (t.id === 'cq') { S.cap.q = t.value; refreshCapList(); }
   else if (t.id === 'bq') { S.bil.q = t.value; bilSearchRes(); }
+  else if (t.id === 'ebq') { const q = t.value.trim().toLowerCase(), r = $('#ebres'); const l = q ? D.menu.filter(m => m.en.toLowerCase().includes(q) || (m.hi || '').includes(q) || String(m.code) === q).slice(0, 6) : [];
+    r.hidden = !l.length; r.innerHTML = l.map(m => `<button data-act="ebadd" data-id="${m.id}"><span class="hi n" style="min-width:2.5em">#${m.code}</span><span class="sp">${esc(m.en)}</span><b class="n">${rs(m.price)}</b></button>`).join(''); }
+  else if (t.id === 'ebDisc' || t.id === 'ebPaid' || t.classList.contains('ebp')) { ebRead(); const e = S.eb, sub = e.items.reduce((x, l) => x + l.p * l.qty, 0), disc = Math.max(0, Math.min(sub, Math.round(+e.disc || 0))), gst = Math.round((sub - disc) * e.g) / 100, total = Math.round(sub - disc + gst), paid = e.paid === '' ? total : Math.round(+e.paid || 0);
+    $('#ebsum').innerHTML = `Subtotal ${rs2(sub)}${disc ? ' · Discount −' + rs(disc) : ''}${gst ? ' · GST ' + rs2(gst) : ''} · <b>Total ${rs(total)}</b>${paid < total ? ' · <span class="pill w">Due ' + rs(total - paid) + '</span> (tap + or − to add the customer name)' : ''}`; }
   else if (t.id === 'bdisc') { S.bil.disc = +t.value || 0; S.bil.paid = ''; keepFocus(render); }
   else if (t.id === 'bpaid') { S.bil.paid = t.value; keepFocus(render); }
   else if (t.id === 'bcust') S.bil.cust = t.value;

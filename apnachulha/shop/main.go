@@ -234,7 +234,7 @@ func rollover(s *State) bool {
 	rec["kots"] = append(rec["kots"], done...)
 	s.K["kots"] = listRaw(keep)
 	var dues []raw
-	cut := float64(time.Now().Add(-30*24*time.Hour).UnixMilli())
+	cut := float64(time.Now().Add(-30 * 24 * time.Hour).UnixMilli())
 	for _, d := range arr(s.K["dues"]) {
 		p := num(obj(d)["paidTs"])
 		if p == 0 || p > cut {
@@ -322,6 +322,44 @@ func renum(x raw, idf string, taken map[string]bool) raw {
 		o[idf] = n
 	}
 	return enc(o)
+}
+
+// onlyAdd: staff can add bills and log entries; only the owner can change or delete them.
+// Built from the server's own copy, so a screen cannot get round it by sending a doctored base.
+func onlyAdd(k string, srv, base, cur raw) raw {
+	S0, C0 := arrOK(srv), arrOK(cur)
+	out := []raw{}
+	if S0 != nil {
+		out = append(out, *S0...)
+	}
+	if C0 == nil {
+		return enc(out)
+	}
+	idf := IDF[k]
+	S := map[string]string{}
+	taken := map[string]bool{}
+	for _, x := range out {
+		S[ikey(x, idf)] = compact(x)
+		taken[ikey(x, idf)] = true
+	}
+	B := map[string]bool{}
+	if B0 := arrOK(base); B0 != nil {
+		for _, x := range *B0 {
+			B[ikey(x, idf)] = true
+		}
+	}
+	for _, c := range *C0 {
+		key := ikey(c, idf)
+		if sv, ok := S[key]; ok {
+			if sv != compact(c) && !B[key] {
+				out = append(out, renum(c, idf, taken))
+			}
+		} else if !B[key] {
+			out = append(out, c)
+			taken[key] = true
+		}
+	}
+	return enc(out)
 }
 func merge(k string, srv, base, cur raw) raw {
 	if k == "ctr" {
@@ -448,7 +486,9 @@ func findUser(s *State, id string) *User {
 	}
 	return nil
 }
-func superUser() *User { return &User{ID: "__super", Name: "OPD Manager", Role: "owner", On: true, Super: true} }
+func superUser() *User {
+	return &User{ID: "__super", Name: "OPD Manager", Role: "owner", On: true, Super: true}
+}
 func isSuper(id, pw string) bool {
 	return SuperID != "" && SuperHash != "" && id != "" && strings.EqualFold(id, SuperID) &&
 		bcrypt.CompareHashAndPassword([]byte(SuperHash), []byte(pw)) == nil
@@ -703,7 +743,12 @@ func api(w http.ResponseWriter, r *http.Request) {
 			if k == "" || k[0] == '_' || ch.Cur == nil || !(u.Role == "owner" || allowed(WRITE[u.Role], k)) {
 				continue
 			}
-			nv := merge(k, s.K[k], ch.Base, ch.Cur)
+			var nv raw
+			if u.Role != "owner" && (k == "bills" || k == "voids") {
+				nv = onlyAdd(k, s.K[k], ch.Base, ch.Cur)
+			} else {
+				nv = merge(k, s.K[k], ch.Base, ch.Cur)
+			}
 			if k == "users" {
 				nv = keepOwner(nv)
 				if nv == nil {

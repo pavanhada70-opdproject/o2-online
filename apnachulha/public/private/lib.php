@@ -119,6 +119,19 @@ function renum($x, $idf, &$taken) {
   $n = (int)$mm[2]; do { $n++; $nv = $mm[1].$n; } while (isset($taken['k:'.$nv]));
   $x->$idf = is_int($x->$idf) ? $n : $nv; $taken['k:'.$nv] = 1; return $x;
 }
+// Staff can add bills and log entries; only the owner can change or delete them.
+// Built from the server's own copy, so a screen cannot get round it by sending a doctored base.
+function only_add($k, $srv, $base, $cur) {
+  $srv = is_array($srv) ? $srv : []; if (!is_array($cur)) return $srv;
+  $idf = IDF[$k] ?? null; $S = []; $taken = []; foreach ($srv as $x) { $S[ikey($x, $idf)] = enc($x); $taken[ikey($x, $idf)] = true; }
+  $B = []; foreach ((is_array($base) ? $base : []) as $x) $B[ikey($x, $idf)] = 1;
+  $out = $srv;
+  foreach ($cur as $c) { $key = ikey($c, $idf);
+    if (isset($S[$key])) { if ($S[$key] !== enc($c) && !isset($B[$key])) $out[] = renum($c, $idf, $taken); }  // same number used by two screens
+    elseif (!isset($B[$key])) { $out[] = $c; $taken[$key] = true; }                                            // new
+  }
+  return $out;
+}
 function merge_key($k, $srv, $base, $cur) {
   if ($k === 'ctr') { $o = is_object($srv) ? clone $srv : new stdClass; foreach ((array)$cur as $f => $v) $o->$f = max((int)($o->$f ?? 0), (int)$v); return $o; }
   if (enc($base) === enc($srv)) return $cur;
